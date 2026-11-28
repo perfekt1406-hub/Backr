@@ -196,6 +196,7 @@ pub async fn dispatch(
         "get_read_share_status" => handle_get_read_share_status(params, state).await,
         "set_read_share_enabled" => handle_set_read_share_enabled(params, state).await,
         "dismiss_read_share_notice" => handle_dismiss_read_share_notice(params, state).await,
+        "probe_read_share" => handle_probe_read_share(params, state).await,
         _ => Err(IpcError::new(
             "MethodNotFound",
             format!("unknown method: {method}"),
@@ -2017,9 +2018,88 @@ async fn handle_dismiss_read_share_notice(
     run_read_share(state, |controller, ctx| controller.dismiss_notice(ctx)).await
 }
 
+/// Overall deadline for the client-side read-share probe (plan U6: two seconds).
+const READ_SHARE_PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Picks the host the read-share probe should ask: the paired host from client config.
+///
+/// # Inputs
+///
+/// * `cfg` — the daemon's in-memory client config, if any.
+///
+/// # Returns
+///
+/// The configured `remote.host`; `Err(IpcError)` of kind `NotConfigured` when this machine
+/// is not paired (no config, or an empty host).
+fn read_share_probe_host(cfg: Option<&config::Config>) -> Result<String, IpcError> {
+    let host = cfg.map(|c| c.remote.host.trim()).unwrap_or_default();
+    if host.is_empty() {
+        return Err(IpcError::new(
+            "NotConfigured",
+            "no backup host is configured; pair with a host first",
+        ));
+    }
+    Ok(host.to_string())
+}
+
+/// `probe_read_share` — asks the paired host's share port whether a Backr read share answers.
+///
+/// # Parameters
+/// - `_params` — ignored (the port is always the default; the client cannot learn overrides).
+/// - `state`   — daemon state holding the client config.
+///
+/// # Returns
+///
+/// `{ "address", "state" }` (state is `backr_share`, `no_answer`, or `something_else`);
+/// `NotConfigured` when not paired.
+async fn handle_probe_read_share(
+    _params: Value,
+    state: Arc<DaemonState>,
+) -> Result<Value, IpcError> {
+    let host = {
+        let guard = state.config.lock().await;
+        read_share_probe_host(guard.as_ref())?
+    };
+    // spawn_blocking: the probe is a blocking ureq call (up to the 2 s timeout).
+    // probe_read_share(host, port, timeout) -> ReadShareProbeResult, never fails.
+    let result = tokio::task::spawn_blocking(move || {
+        backr_core::read_share::probe_read_share(
+            &host,
+            backr_core::read_share::DEFAULT_READ_SHARE_PORT,
+            READ_SHARE_PROBE_TIMEOUT,
+        )
+    })
+    .await
+    .map_err(|e| cmd_err(BackrCommandError::task_failed(e.to_string())))?;
+    to_json(result)
+}
+
 #[cfg(test)]
 mod read_share_param_tests {
     use super::*;
+
+    /// No config at all yields the `NotConfigured` error.
+    #[test]
+    fn probe_without_config_is_not_configured() {
+        let err = read_share_probe_host(None).unwrap_err();
+        assert_eq!(err.kind, "NotConfigured");
+    }
+
+    /// A configured host is returned verbatim (trimmed); an empty one is not configured.
+    #[test]
+    fn probe_uses_configured_host() {
+        // Built from JSON so the test needs no knowledge of every config field.
+        let mut cfg: config::Config = serde_json::from_value(serde_json::json!({
+            "remote": { "host": " 192.168.1.42 ", "user": "u", "ssh_key": "k", "backup_path": "/b" },
+            "local": { "projects_path": "/p" },
+            "schedule": { "interval_hours": 1 },
+            "state": { "last_backup_at": null },
+        }))
+        .unwrap();
+        assert_eq!(read_share_probe_host(Some(&cfg)).unwrap(), "192.168.1.42");
+        cfg.remote.host = "  ".to_string();
+        assert_eq!(read_share_probe_host(Some(&cfg)).unwrap_err().kind, "NotConfigured");
+    }
 
     /// `{"enabled": true}` and `{"enabled": false}` are honoured as written.
     #[test]

@@ -73,3 +73,15 @@ pub async fn test_connection(
     .await?;
     Ok(())
 }
+
+/// Asks the daemon whether a Backr read-only share answers at the paired host's share port.
+///
+/// # Returns
+///
+/// The probed address and one of three states; errors with `NotConfigured` when not paired.
+#[tauri::command]
+pub async fn probe_read_share() -> Result<backr_core::read_share::ReadShareProbeResult, BackrCommandError> {
+    let v = crate::ipc_client::send("probe_read_share", serde_json::json!({})).await?;
+    serde_json::from_value(v)
+        .map_err(|e| BackrCommandError::config(format!("failed to deserialize probe result: {e}")))
+}

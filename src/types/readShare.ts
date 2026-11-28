@@ -21,3 +21,13 @@ export type ReadShareStatus = {
   /** True once the one-time dashboard notice was dismissed or the share was switched on. */
   notice_dismissed: boolean;
 };
+
+/** What answered at the paired host's share port (snake_case wire values). */
+export type ReadShareProbeState = "backr_share" | "no_answer" | "something_else";
+
+/** Response of `probe_read_share`; mirrors `backr_core::read_share::ReadShareProbeResult`. */
+export type ReadShareProbeResult = {
+  /** The probed address as `<host>:<port>`. */
+  address: string;
+  state: ReadShareProbeState;
+};

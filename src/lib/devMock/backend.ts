@@ -10,7 +10,7 @@ import type {
   HostVolumeSummary,
 } from "../../types/hostDashboard";
 import type { AuthorizedPubkeyEntry, HostRemovePubkeyResult, HostTrustAppendResult, HostTrustStatus } from "../../types/hostTrust";
-import type { ReadShareStatus } from "../../types/readShare";
+import type { ReadShareProbeResult, ReadShareStatus } from "../../types/readShare";
 import type { Config } from "../../types/config";
 import type { DiscoveredHost, PairDraft, PairingStarted } from "../../types/pairing";
 import type { BackupStatus, ProjectInfo } from "../../types/project";
@@ -549,4 +549,17 @@ export async function mockDismissReadShareNotice(): Promise<ReadShareStatus> {
   await delay(40);
   mockReadShare = { ...mockReadShare, notice_dismissed: true };
   return mockGetReadShareStatus();
+}
+
+/**
+ * Mock `probe_read_share`: mirrors the host mock's switch so the client row follows it.
+ *
+ * @returns "backr_share" while the mock share is serving, otherwise "no_answer".
+ */
+export async function mockProbeReadShare(): Promise<ReadShareProbeResult> {
+  await delay(300);
+  return {
+    address: "192.168.1.42:22257",
+    state: mockReadShare.state === "serving" ? "backr_share" : "no_answer",
+  };
 }

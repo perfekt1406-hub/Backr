@@ -16,7 +16,7 @@ import type {
 } from "../types/hostDashboard";
 import type { AuthorizedPubkeyEntry, HostRemovePubkeyResult, HostTrustAppendResult, HostTrustStatus } from "../types/hostTrust";
 import type { DiscoveredHost, PairDraft, PairingStarted } from "../types/pairing";
-import type { ReadShareStatus } from "../types/readShare";
+import type { ReadShareProbeResult, ReadShareStatus } from "../types/readShare";
 import type { ShellBootstrap } from "../types/shellBootstrap";
 import type { SystemInfo } from "../types/systemInfo";
 import type { UpdateStatus } from "../types/update";
@@ -514,4 +514,17 @@ export async function dismissReadShareNotice(): Promise<ReadShareStatus> {
     return devMockBackend.mockDismissReadShareNotice();
   }
   return invoke<ReadShareStatus>("dismiss_read_share_notice");
+}
+
+/**
+ * Probes the paired host's read-only share port from the client.
+ *
+ * External: `invoke` → `probe_read_share`; returns a `ReadShareProbeResult`, rejects with
+ * `NotConfigured` when this machine is not paired.
+ */
+export async function probeReadShare(): Promise<ReadShareProbeResult> {
+  if (useDevMock()) {
+    return devMockBackend.mockProbeReadShare();
+  }
+  return invoke<ReadShareProbeResult>("probe_read_share");
 }

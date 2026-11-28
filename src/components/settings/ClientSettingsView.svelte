@@ -9,6 +9,7 @@
 
   import * as commands from "../../lib/commands";
   import type { Config } from "../../types/config";
+  import type { ReadShareProbeResult } from "../../types/readShare";
   import type { UpdateStatus } from "../../types/update";
 
   /* ── State ───────────────────────────────────────────────────────────────── */
@@ -26,6 +27,15 @@
   let autoUpdate = $state(false);
   let updateBusy = $state(false);
   let updateMsg = $state<string | null>(null);
+
+  /* Host read-only share (probe only; the client has no on/off control) */
+  let shareProbe = $state<ReadShareProbeResult | null>(null);
+  let shareProbeErr = $state<string | null>(null);
+  let shareChecking = $state(true);
+  let shareCopied = $state(false);
+
+  /** Read address shown to the user, derived from the probed `<host>:<port>`. */
+  const shareUrl = $derived(shareProbe ? `http://${shareProbe.address}/` : null);
 
   /* ── Lifecycle ───────────────────────────────────────────────────────────── */
 
@@ -46,6 +56,8 @@
     } catch {
       /* leave the version panel without availability info */
     }
+
+    void checkShare();
   });
 
   /* ── Actions ─────────────────────────────────────────────────────────────── */
@@ -83,6 +95,41 @@
       testResult = { ok: false, msg: e instanceof Error ? e.message : String(e) };
     } finally {
       testBusy = false;
+    }
+  }
+
+  /**
+   * Asks the daemon to probe the paired host's share port and stores the outcome.
+   *
+   * External: `commands.probeReadShare` → daemon `probe_read_share`; returns
+   * `{ address, state }` or rejects (for example when not paired).
+   */
+  async function checkShare(): Promise<void> {
+    shareChecking = true;
+    shareProbeErr = null;
+    shareCopied = false;
+    try {
+      shareProbe = await commands.probeReadShare();
+    } catch (e) {
+      shareProbe = null;
+      shareProbeErr = e instanceof Error ? e.message : String(e);
+    } finally {
+      shareChecking = false;
+    }
+  }
+
+  /**
+   * Copies the read address to the clipboard and flags it for the "Copied" label.
+   *
+   * External: `navigator.clipboard.writeText(string)` → Promise<void>, rejects without permission.
+   */
+  async function copyShareUrl(): Promise<void> {
+    if (!shareUrl) return;
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      shareCopied = true;
+    } catch (e) {
+      shareProbeErr = `Could not copy: ${e instanceof Error ? e.message : String(e)}`;
     }
   }
 
@@ -301,6 +348,51 @@
 
         {#if updateMsg}
           <span class="text-[12px] text-[var(--muted)]">{updateMsg}</span>
+        {/if}
+      </div>
+    </section>
+
+    <!-- ── Read-only share section (display only) ── -->
+    <section class="overflow-hidden rounded-[10px] border border-[var(--border)] bg-[var(--bg2)] panel-plate">
+      <div class="px-8 pt-7 pb-5">
+        <p class="label-caps mb-1 text-[var(--accent)]">Read-only share</p>
+        <h2 class="text-base font-semibold text-[var(--text)]">Browse backups from a browser</h2>
+        <p class="mt-1 text-[12px] text-[var(--muted2)]">The host can offer its backed-up files for reading on the local network. It is switched on or off on the host.</p>
+      </div>
+      <div class="mx-8 border-t border-[var(--border)]"></div>
+      <div class="flex flex-col gap-3 bg-[var(--bg3)] px-8 py-6" role="status" aria-live="polite">
+        {#if shareChecking}
+          <span class="text-[12px] text-[var(--muted2)]">Checking…</span>
+        {:else if shareProbeErr}
+          <span class="text-[12px] text-[var(--warn)]">{shareProbeErr}</span>
+        {:else if shareProbe?.state === "backr_share" && shareUrl}
+          <div class="flex flex-wrap items-center gap-3">
+            <span class="select-all font-mono text-[12px] text-[var(--text)]">{shareUrl}</span>
+            <button
+              type="button"
+              class="text-[11px] uppercase tracking-[0.1em] text-[var(--accent)] hover:text-[var(--accent-hover)]"
+              onclick={() => void copyShareUrl()}
+            >
+              {shareCopied ? "Copied" : "Copy"}
+            </button>
+          </div>
+        {:else if shareProbe?.state === "no_answer"}
+          <span class="text-[12px] text-[var(--muted)]">
+            No answer at <span class="font-mono text-[11px]">{shareProbe.address}</span>. The share may be off on the host, the host may be offline, or it may use a custom port.
+          </span>
+        {:else if shareProbe?.state === "something_else"}
+          <span class="text-[12px] text-[var(--warn)]">
+            Something else is using <span class="font-mono text-[11px]">{shareProbe.address}</span>
+          </span>
+        {/if}
+        {#if !shareChecking}
+          <button
+            type="button"
+            class="w-fit text-[11px] uppercase tracking-[0.1em] text-[var(--accent)] hover:text-[var(--accent-hover)]"
+            onclick={() => void checkShare()}
+          >
+            Check again
+          </button>
         {/if}
       </div>
     </section>

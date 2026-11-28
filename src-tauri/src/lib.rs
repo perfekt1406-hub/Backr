@@ -165,6 +165,7 @@ pub fn run() {
             commands::config_cmd::get_config,
             commands::config_cmd::save_config,
             commands::config_cmd::test_connection,
+            commands::config_cmd::probe_read_share,
             commands::host_cmd::resolve_shell_bootstrap,
             commands::host_cmd::host_list_snapshot_projects,
             commands::host_cmd::host_volume_summary,
