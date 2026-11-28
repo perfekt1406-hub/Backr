@@ -33,3 +33,11 @@ mdns-sd            = { workspace = true }
 tokio-util         = { workspace = true }
 ureq               = { workspace = true }
 sha2               = { workspace = true }
+percent-encoding   = { workspace = true }
+httparse           = { workspace = true }
+if-addrs           = { workspace = true }
+
+# The read share's descriptor walk (`read_share::safe_open`) is Unix-only, so the
+# crate that provides its `openat`/`fstat` wrappers is only pulled in there.
+[target.'cfg(unix)'.dependencies]
+rustix             = { workspace = true }

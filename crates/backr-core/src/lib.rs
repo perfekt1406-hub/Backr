@@ -17,6 +17,7 @@
  *  ipc_protocol     — Shared NDJSON IPC wire types (daemon⇄GUI single source of truth).
  *  progress_sink    — ProgressSink trait + CollectLines test helper.
  *  project_snapshot_cache — Per-project remote snapshot stats local cache.
+ *  read_share/      — Host read-only network share: settings, shared IPC types, symlink-safe open.
  *  scheduler        — Periodic backup scheduler with BackupTrigger abstraction.
  *  update           — Self-update engine: release lookup, download, SHA-256 verify.
  */
@@ -31,6 +32,7 @@ pub mod ipc_protocol;
 pub mod pairing;
 pub mod progress_sink;
 pub mod project_snapshot_cache;
+pub mod read_share;
 pub mod scheduler;
 pub mod update;
 

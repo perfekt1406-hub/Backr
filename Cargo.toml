@@ -50,3 +50,9 @@ clap         = { version = "4", features = ["derive"] }
 # so verify-before-swap is typed in-crate rather than parsed from a subprocess.
 ureq         = "3"
 sha2         = "0.10"
+# Host read-only share: request-path decoding, request-head parsing, descriptor-based
+# (`openat` + `O_NOFOLLOW`) file access, and local interface address enumeration.
+percent-encoding = "2.3"
+httparse     = "1.10"
+rustix       = { version = "1.1", features = ["fs"] }
+if-addrs     = "0.15"
