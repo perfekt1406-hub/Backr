@@ -158,10 +158,14 @@ impl ReadShareController {
         enabled: bool,
     ) -> Result<ReadShareStatus, BackrError> {
         let mut inner = self.lock();
-        let root = require_host_root(ctx)?;
         let mut settings = load_read_share_settings_from(&ctx.settings_path).settings;
 
         if !enabled {
+            // A share that is already serving must stay stoppable even if the host marker
+            // has since vanished or become unreadable; only an idle non-host is refused.
+            if inner.serving.is_none() {
+                require_host_root(ctx)?;
+            }
             // Dropping the handle stops the server and closes the port before we persist.
             inner.serving = None;
             inner.last_error = None;
@@ -170,6 +174,7 @@ impl ReadShareController {
             return Ok(build_status(&inner, ctx));
         }
 
+        let root = require_host_root(ctx)?;
         if inner.serving.is_none() {
             // Record the mount state now so a later vanished mount is detectable. A missing
             // root keeps the previous record, since it cannot be probed.
@@ -663,6 +668,20 @@ mod tests {
             assert!(matches!(err, BackrError::Msg(_)), "got {err:?}");
         }
         assert_eq!(controller.status(&env.ctx).state, ReadShareState::Off);
+        assert!(!enabled_on_disk(&env.ctx));
+    }
+
+    /// A serving share can still be switched off after the host marker disappears.
+    #[test]
+    fn disable_works_after_the_host_marker_vanishes() {
+        let mut env = env();
+        let controller = ReadShareController::new();
+        let status = controller.set_enabled(&env.ctx, true).unwrap();
+        assert_eq!(status.state, ReadShareState::Serving);
+
+        env.ctx.backup_root = None;
+        let status = controller.set_enabled(&env.ctx, false).unwrap();
+        assert_eq!(status.state, ReadShareState::Off);
         assert!(!enabled_on_disk(&env.ctx));
     }
 

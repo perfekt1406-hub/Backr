@@ -299,15 +299,42 @@ pub fn format_listing_line(entry: &ListingEntry, escape_controls: bool) -> Strin
     format!("{kind:<7} {size:>12} {modified}  {name}{suffix}")
 }
 
+/// Returns a copy of a listing with control characters escaped in its path and entry names.
+///
+/// # Parameters
+///
+/// - `listing` — the fetched directory.
+///
+/// # Returns
+///
+/// The same listing, safe to print to a terminal.
+fn escape_listing_names(listing: &DirectoryListing) -> DirectoryListing {
+    let mut escaped = listing.clone();
+    escaped.path = escape_control_chars(&escaped.path);
+    for entry in &mut escaped.entries {
+        entry.name = escape_control_chars(&entry.name);
+    }
+    escaped
+}
+
 /// Prints a directory listing, one entry per line, or as JSON.
 ///
 /// # Parameters
 ///
 /// - `listing`         — the fetched directory.
-/// - `json`            — print the listing as JSON (names left unescaped).
-/// - `escape_controls` — escape control characters in names (text output only).
+/// - `json`            — print the listing as JSON.
+/// - `escape_controls` — escape control characters in names (set when stdout is a terminal).
 pub fn print_share_listing(listing: &DirectoryListing, json: bool, escape_controls: bool) {
     if json {
+        // JSON escaping leaves DEL and C1 controls raw, so on a terminal the names are
+        // escaped first; piped output keeps the exact names.
+        let escaped;
+        let listing = if escape_controls {
+            escaped = escape_listing_names(listing);
+            &escaped
+        } else {
+            listing
+        };
         match serde_json::to_value(listing) {
             Ok(value) => print_json(&value),
             Err(e) => eprintln!("could not render listing: {e}"),

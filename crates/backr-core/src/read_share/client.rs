@@ -182,6 +182,10 @@ fn build_agent(response_timeout: Duration) -> ureq::Agent {
         .proxy(None)
         // Statuses are interpreted here (404, 403, 503 each get their own message).
         .http_status_as_error(false)
+        // Never follow a redirect: a hostile answer must not steer this client to another
+        // host. The redirect itself is handed back as an ordinary status.
+        .max_redirects(0)
+        .max_redirects_will_error(false)
         .timeout_connect(Some(CONNECT_TIMEOUT))
         .timeout_recv_response(Some(response_timeout))
         .build()

@@ -57,6 +57,9 @@ struct ListingDocument<'a> {
     entries: &'a [ListingEntry],
 }
 
+/// Most entries a single listing may hold; larger directories are refused.
+pub const MAX_LISTING_ENTRIES: usize = 100_000;
+
 /// Reads one level of an open directory into sorted listing entries.
 ///
 /// # Inputs
@@ -68,7 +71,8 @@ struct ListingDocument<'a> {
 /// # Returns
 ///
 /// The entries sorted directories first and then by name, without `.` and `..`; an entry
-/// that disappears while being read is skipped. `Err` when the directory cannot be read.
+/// that disappears while being read is skipped. `Err` when the directory cannot be read or
+/// holds more than [`MAX_LISTING_ENTRIES`] entries.
 pub fn read_listing(
     directory: BorrowedFd<'_>,
     decoded_dir_path: &[u8],
@@ -84,6 +88,11 @@ pub fn read_listing(
             continue;
         }
         if let Some(entry) = describe_entry(directory, decoded_dir_path, name) {
+            // Bound the memory one request can pin; a larger directory is refused outright
+            // rather than silently truncated.
+            if entries.len() >= MAX_LISTING_ENTRIES {
+                return Err(std::io::Error::other("directory has too many entries to list"));
+            }
             entries.push(entry);
         }
     }
