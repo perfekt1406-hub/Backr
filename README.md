@@ -83,6 +83,38 @@ On first launch Backr **scans the LAN for your host** (in pairing mode), you pic
 
 ---
 
+## Read-only share (optional, off by default)
+
+The backup host can also offer its backed-up files for **reading** on your local network, so you can look at a file from a browser, `curl`, or the `backr` CLI without opening the app. It never writes, restores, or deletes anything.
+
+> **Warning:** while the share is on, **anyone on your local network can read every backed-up file, including `.env` files and private keys, without a password.** It only answers private and local addresses (not public ones), but there is no login. Leave it off unless you want this.
+
+**Turn it on (on the host):** use the optional step in the host setup guide, the switch in the host's settings, or from a terminal:
+
+```bash
+backr share on        # also: backr share off, backr share status
+```
+
+The share listens on port **22257** (TCP) and is only up while the host's user is logged in. If the host has a firewall, allow that port yourself. Address the host by its **IP** (`http://192.168.1.42:22257/`); a host name that is not the host's own is refused.
+
+**Read from another machine:**
+
+```bash
+# Browser or curl: projects at the top, then snapshots, then files
+curl http://192.168.1.42:22257/
+
+# backr CLI (host defaults to the paired host)
+backr share ls                              # list projects
+backr share ls my-project                   # list snapshots of a project
+backr share get my-project/<snapshot>/README.md          # saves README.md here
+backr share get REMOTE [LOCAL] -o out.txt --force        # pick the name, allow overwrite
+backr share ls --host 192.168.1.42 --port 22257          # explicit host and port
+```
+
+The laptop's **Settings** page shows the read address and whether the host's share currently answers. It only checks the default port 22257, so a host configured with a different port shows "No answer" there; use `--port` with the CLI instead.
+
+---
+
 ## Development
 
 **Install deps only** (no build):
