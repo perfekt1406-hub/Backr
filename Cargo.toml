@@ -52,7 +52,8 @@ ureq         = "3"
 sha2         = "0.10"
 # Host read-only share: request-path decoding, request-head parsing, descriptor-based
 # (`openat` + `O_NOFOLLOW`) file access, and local interface address enumeration.
+# rustix `net` is only for `shutdown(2)` on the share's listening socket at stop.
 percent-encoding = "2.3"
 httparse     = "1.10"
-rustix       = { version = "1.1", features = ["fs"] }
+rustix       = { version = "1.1", features = ["fs", "net"] }
 if-addrs     = "0.15"
