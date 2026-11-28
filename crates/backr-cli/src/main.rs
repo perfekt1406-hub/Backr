@@ -16,10 +16,13 @@
  *   trust add <PUBKEY>            → host_append_authorized_pubkey
  *   trust list                    → host_list_authorized_pubkeys
  *   trust remove <RAW_LINE>       → host_remove_authorized_pubkey
+ *   share on|off|status           → set_read_share_enabled | get_read_share_status
+ *   share ls|get                  → no IPC: HTTP straight to the host's read share
  */
 
 mod client;
 mod output;
+mod share;
 mod update_worker;
 
 use anyhow::{bail, Result};
@@ -87,6 +90,9 @@ enum Commands {
 
     /// Enable, disable, or show automatic updates.
     Autoupdate(AutoupdateArgs),
+
+    /// Control the host's read-only share, or list and fetch files from one.
+    Share(share::ShareArgs),
 }
 
 // ---------------------------------------------------------------------------
@@ -198,7 +204,13 @@ async fn run(cli: Cli) -> Result<()> {
     // auto-update is off or the throttle window hasn't elapsed). Best-effort — never
     // blocks or fails the requested command. Skipped for the update commands themselves
     // so they don't trigger a competing update of their own.
-    if !matches!(cli.command, Commands::Update { .. } | Commands::Autoupdate(_)) {
+    // `share ls|get` talk to the host over HTTP only, so they skip the tick as well.
+    let skip_tick = match &cli.command {
+        Commands::Update { .. } | Commands::Autoupdate(_) => true,
+        Commands::Share(args) => share::is_direct_read(args),
+        _ => false,
+    };
+    if !skip_tick {
         let _ = client::send_command("auto_update_tick", serde_json::json!({})).await;
     }
 
@@ -212,6 +224,7 @@ async fn run(cli: Cli) -> Result<()> {
         Commands::Trust(args) => cmd_trust(args, cli.json).await,
         Commands::Update { check, from_daemon } => cmd_update(check, from_daemon, cli.json).await,
         Commands::Autoupdate(args) => cmd_autoupdate(args, cli.json).await,
+        Commands::Share(args) => share::run(args, cli.json).await,
     }
 }
 

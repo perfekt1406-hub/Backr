@@ -10,6 +10,7 @@
  * whatever is available rather than panicking.
  */
 
+use backr_core::read_share::{DirectoryListing, ListingEntry, ListingKind, ReadShareState, ReadShareStatus};
 use serde_json::Value;
 
 // ---------------------------------------------------------------------------
@@ -231,5 +232,165 @@ pub fn print_generic(result: &Value, _json: bool) {
     match result {
         Value::Null => println!("Done."),
         other => print_json(other),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Read-only share
+// ---------------------------------------------------------------------------
+
+/// Replaces control characters in `text` with visible escapes so a file name cannot drive the
+/// terminal (cursor moves, title changes, and the like).
+///
+/// # Parameters
+///
+/// - `text` — a name from a share listing.
+///
+/// # Returns
+///
+/// `text` with every control character written as `\xNN` (or `\u{NNNN}` above 0xFF).
+pub fn escape_control_chars(text: &str) -> String {
+    let mut escaped = String::with_capacity(text.len());
+    for c in text.chars() {
+        if !c.is_control() {
+            escaped.push(c);
+            continue;
+        }
+        let code = c as u32;
+        if code <= 0xFF {
+            escaped.push_str(&format!("\\x{code:02x}"));
+        } else {
+            escaped.push_str(&format!("\\u{{{code:x}}}"));
+        }
+    }
+    escaped
+}
+
+/// Formats one listing entry as `<kind> <size> <modified> <name>`.
+///
+/// # Parameters
+///
+/// - `entry`           — the listing entry.
+/// - `escape_controls` — escape control characters in the name (set when stdout is a terminal).
+///
+/// # Returns
+///
+/// The line without a trailing newline; directories get a `/` suffix and a `-` size.
+pub fn format_listing_line(entry: &ListingEntry, escape_controls: bool) -> String {
+    let kind = match entry.kind {
+        ListingKind::Dir => "dir",
+        ListingKind::File => "file",
+        ListingKind::Symlink => "symlink",
+        ListingKind::Other => "other",
+    };
+    let size = match entry.kind {
+        ListingKind::File => entry.size.to_string(),
+        _ => "-".to_string(),
+    };
+    let modified = chrono::DateTime::from_timestamp(entry.modified, 0)
+        .map(|t| t.format("%Y-%m-%d %H:%M").to_string())
+        .unwrap_or_else(|| "-".to_string());
+    let name = if escape_controls {
+        escape_control_chars(&entry.name)
+    } else {
+        entry.name.clone()
+    };
+    let suffix = if entry.kind == ListingKind::Dir { "/" } else { "" };
+    format!("{kind:<7} {size:>12} {modified}  {name}{suffix}")
+}
+
+/// Prints a directory listing, one entry per line, or as JSON.
+///
+/// # Parameters
+///
+/// - `listing`         — the fetched directory.
+/// - `json`            — print the listing as JSON (names left unescaped).
+/// - `escape_controls` — escape control characters in names (text output only).
+pub fn print_share_listing(listing: &DirectoryListing, json: bool, escape_controls: bool) {
+    if json {
+        match serde_json::to_value(listing) {
+            Ok(value) => print_json(&value),
+            Err(e) => eprintln!("could not render listing: {e}"),
+        }
+        return;
+    }
+    for entry in &listing.entries {
+        println!("{}", format_listing_line(entry, escape_controls));
+    }
+}
+
+/// Prints the read-share status returned by the share IPC methods.
+///
+/// # Parameters
+///
+/// - `status` — the daemon's `ReadShareStatus`.
+/// - `raw`    — the same payload as received, printed when `json` is set.
+/// - `json`   — print raw JSON instead of formatted text.
+pub fn print_share_status(status: &ReadShareStatus, raw: &Value, json: bool) {
+    if json {
+        print_json(raw);
+        return;
+    }
+    let state = match status.state {
+        ReadShareState::Off => "off",
+        ReadShareState::Serving => "on (serving)",
+        ReadShareState::StorageNotAvailable => "on, but the backup storage is not available",
+        ReadShareState::FailedToStart => "on, but it failed to start",
+    };
+    println!("Read-only share: {state}");
+    println!("  Port: {}", status.port);
+    if status.state != ReadShareState::Off {
+        for address in &status.addresses {
+            println!("  Address: http://{address}:{}/", status.port);
+        }
+    }
+    if let Some(error) = &status.last_error {
+        println!("  Last error: {error}");
+    }
+    if status.settings_unreadable {
+        println!("  Warning: host_share.toml could not be read; defaults are in use.");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Builds a file entry with the given name.
+    fn entry(name: &str, kind: ListingKind) -> ListingEntry {
+        ListingEntry {
+            name: name.to_string(),
+            href: format!("/{name}"),
+            kind,
+            size: 42,
+            modified: 0,
+        }
+    }
+
+    /// An ESC byte in a name is escaped for the terminal and intact in JSON.
+    #[test]
+    fn escapes_esc_for_terminal_but_not_json() {
+        let hostile = entry("a\x1b[2Jb", ListingKind::File);
+        let line = format_listing_line(&hostile, true);
+        assert!(line.contains("a\\x1b[2Jb"));
+        assert!(!line.contains('\x1b'));
+        assert!(format_listing_line(&hostile, false).contains('\x1b'));
+
+        let listing = DirectoryListing {
+            path: "/".into(),
+            entries: vec![hostile],
+        };
+        let json = serde_json::to_string(&listing).unwrap();
+        let back: DirectoryListing = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.entries[0].name, "a\x1b[2Jb");
+    }
+
+    /// Directories show a slash and no size.
+    #[test]
+    fn directory_line_has_slash_and_dash() {
+        let line = format_listing_line(&entry("proj", ListingKind::Dir), false);
+        assert!(line.starts_with("dir"));
+        assert!(line.ends_with("proj/"));
+        assert!(line.contains(" -"));
     }
 }
