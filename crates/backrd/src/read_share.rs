@@ -645,11 +645,13 @@ mod tests {
     #[test]
     fn disable_then_enable_reuses_the_same_port() {
         let env = env();
-        let blocker = TcpListener::bind((Ipv4Addr::UNSPECIFIED, 0)).unwrap();
-        let port = blocker.local_addr().unwrap().port();
-        drop(blocker);
-        write_settings(&env.ctx, |s| s.port = port);
         let controller = ReadShareController::new();
+        // Let the share pick a free port itself, then pin that port in the settings. Probing
+        // for one with a throwaway listener is racy: a process forked by a parallel test can
+        // briefly hold a copy of that listener and keep the port busy.
+        let port = controller.set_enabled(&env.ctx, true).unwrap().port;
+        controller.set_enabled(&env.ctx, false).unwrap();
+        write_settings(&env.ctx, |s| s.port = port);
         controller.set_enabled(&env.ctx, true).unwrap();
         controller.set_enabled(&env.ctx, false).unwrap();
         let status = controller.set_enabled(&env.ctx, true).unwrap();
