@@ -5,7 +5,7 @@
  * deserialising each `IpcRequest`.  It matches on the method name and calls the
  * appropriate handler, returning either a JSON result payload or an `IpcError`.
  *
- * All 26 handlers are implemented here, porting logic faithfully from the original
+ * Every handler is implemented here, porting logic faithfully from the original
  * Tauri command implementations in `src-tauri/src/commands/`.  `AppHandle`/`AppState`
  * are replaced with `Arc<DaemonState>` and `IpcBroadcastSink`.  No new behaviour is
  * introduced — each handler is a mechanical translation of the Tauri original.
@@ -42,6 +42,7 @@ use backr_core::pairing::discovery::{advertise, discover_hosts as do_discover_ho
 use backr_core::pairing::listener::{gather_host_info, serve};
 use backr_core::pairing::PairingRuntime;
 use backr_core::progress_sink::SharedProgress;
+use backr_core::read_share::SetReadShareEnabledRequest;
 use backr_core::project_snapshot_cache::{
     self, load_snapshot_cache, remote_cache_key, save_snapshot_cache,
 };
@@ -52,6 +53,7 @@ use tiny_http::Server;
 use crate::daemon_state::DaemonState;
 use crate::event_sink::IpcBroadcastSink;
 use crate::ipc::protocol::{IpcError, IpcEvent};
+use crate::read_share::ReadShareContext;
 
 /// Auto-teardown lifetime for a pairing window. After this duration with no successful
 /// pair, the listener closes and mDNS stops advertising.
@@ -190,6 +192,10 @@ pub async fn dispatch(
             handle_host_remove_authorized_pubkey(params, state).await
         }
 
+        // Read-only share domain (host only).
+        "get_read_share_status" => handle_get_read_share_status(params, state).await,
+        "set_read_share_enabled" => handle_set_read_share_enabled(params, state).await,
+        "dismiss_read_share_notice" => handle_dismiss_read_share_notice(params, state).await,
         _ => Err(IpcError::new(
             "MethodNotFound",
             format!("unknown method: {method}"),
@@ -1918,5 +1924,122 @@ fn kernel_via_uname() -> Option<String> {
         None
     } else {
         Some(s)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Read-only share domain
+// ---------------------------------------------------------------------------
+
+/// Parses the params of `set_read_share_enabled`.
+///
+/// # Inputs
+///
+/// * `params` — raw JSON params; must be an object with a boolean `enabled` key.
+///
+/// # Returns
+///
+/// The request; `Err(IpcError)` of kind `InvalidInput` when the key is missing or not a
+/// boolean (a missing key is never read as "off").
+fn parse_set_read_share_enabled(params: Value) -> Result<SetReadShareEnabledRequest, IpcError> {
+    serde_json::from_value(params)
+        .map_err(|e| IpcError::new("InvalidInput", format!("invalid params: {e}")))
+}
+
+/// Runs blocking read-share controller work on the blocking pool and serializes its status.
+///
+/// # Inputs
+///
+/// * `state` — shared daemon state holding the controller.
+/// * `work`  — closure run with the controller and a freshly built production context.
+///
+/// # Returns
+///
+/// The JSON status; controller errors are mapped via `core_err` (`Msg` becomes
+/// `InvalidInput`, `Io` stays `Io`).
+async fn run_read_share<F>(state: Arc<DaemonState>, work: F) -> Result<Value, IpcError>
+where
+    F: FnOnce(
+            &crate::read_share::ReadShareController,
+            &ReadShareContext,
+        ) -> Result<backr_core::read_share::ReadShareStatus, BackrError>
+        + Send
+        + 'static,
+{
+    // spawn_blocking: bind, thread join, and file I/O must not run on the async workers.
+    let status = tokio::task::spawn_blocking(move || {
+        let ctx = ReadShareContext::production()?;
+        work(&state.read_share, &ctx)
+    })
+    .await
+    .map_err(|e| cmd_err(BackrCommandError::task_failed(e.to_string())))?
+    .map_err(core_err)?;
+    to_json(status)
+}
+
+/// `get_read_share_status` — returns the share's state, port, addresses, and flags.
+///
+/// # Parameters
+/// - `_params` — ignored.
+/// - `state`   — daemon state holding the controller.
+async fn handle_get_read_share_status(
+    _params: Value,
+    state: Arc<DaemonState>,
+) -> Result<Value, IpcError> {
+    run_read_share(state, |controller, ctx| Ok(controller.status(ctx))).await
+}
+
+/// `set_read_share_enabled` — switches the share on or off and returns fresh status.
+///
+/// # Parameters
+/// - `params` — `{ "enabled": bool }` (the key is required).
+/// - `state`  — daemon state holding the controller.
+async fn handle_set_read_share_enabled(
+    params: Value,
+    state: Arc<DaemonState>,
+) -> Result<Value, IpcError> {
+    let request = parse_set_read_share_enabled(params)?;
+    run_read_share(state, move |controller, ctx| {
+        controller.set_enabled(ctx, request.enabled)
+    })
+    .await
+}
+
+/// `dismiss_read_share_notice` — retires the one-time dashboard notice, returns fresh status.
+///
+/// # Parameters
+/// - `_params` — ignored.
+/// - `state`   — daemon state holding the controller.
+async fn handle_dismiss_read_share_notice(
+    _params: Value,
+    state: Arc<DaemonState>,
+) -> Result<Value, IpcError> {
+    run_read_share(state, |controller, ctx| controller.dismiss_notice(ctx)).await
+}
+
+#[cfg(test)]
+mod read_share_param_tests {
+    use super::*;
+
+    /// `{"enabled": true}` and `{"enabled": false}` are honoured as written.
+    #[test]
+    fn enabled_key_is_honoured() {
+        let on = parse_set_read_share_enabled(serde_json::json!({ "enabled": true })).unwrap();
+        let off = parse_set_read_share_enabled(serde_json::json!({ "enabled": false })).unwrap();
+        assert!(on.enabled);
+        assert!(!off.enabled);
+    }
+
+    /// A call missing the key (or with no params at all) is an `InvalidInput` error.
+    #[test]
+    fn missing_key_is_an_error() {
+        for params in [
+            serde_json::json!({}),
+            Value::Null,
+            serde_json::json!({ "enabled": "yes" }),
+        ] {
+            let err = parse_set_read_share_enabled(params).unwrap_err();
+            assert_eq!(err.kind, "InvalidInput");
+        }
     }
 }

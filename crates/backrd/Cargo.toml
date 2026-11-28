@@ -24,6 +24,7 @@ tracing     = { workspace = true }
 tracing-subscriber = { workspace = true }
 dirs        = { workspace = true }
 tiny_http   = { workspace = true }
+if-addrs    = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 ksni = "0.2"

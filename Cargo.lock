@@ -369,6 +369,7 @@ dependencies = [
  "backr-core",
  "chrono",
  "dirs",
+ "if-addrs",
  "ksni",
  "serde",
  "serde_json",

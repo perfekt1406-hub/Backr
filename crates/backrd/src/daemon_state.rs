@@ -3,7 +3,8 @@
  *
  * `DaemonState` is the single owner of all runtime state: loaded configuration,
  * backup progress flag, last-backup timestamp, scheduler handles, active pairing
- * session, pairing runtime, and the active project name during a backup run.
+ * session, pairing runtime, the read-share controller, and the active project name
+ * during a backup run.
  * It is wrapped in `Arc` and cloned into each IPC connection handler and scheduler
  * task.
  *
@@ -29,6 +30,8 @@ use backr_core::pairing::listener::{
 };
 use backr_core::pairing::PairingRuntime;
 use backr_core::scheduler::SchedulerState;
+
+use crate::read_share::ReadShareController;
 
 /// All shared daemon runtime state, accessed through `Arc<DaemonState>`.
 ///
@@ -62,6 +65,10 @@ pub struct DaemonState {
 
     /// Live mDNS + listener resources while a pairing window is open.
     pub pairing_runtime: Mutex<Option<PairingRuntime>>,
+
+    /// Read-only backup share (host only). Its own `std::sync::Mutex` covers toggle + persist
+    /// (KTD14); serve threads never touch any Tokio lock.
+    pub read_share: ReadShareController,
 }
 
 impl DaemonState {
@@ -76,6 +83,7 @@ impl DaemonState {
             scheduler: Arc::new(SchedulerState::new()),
             pairing: Mutex::new(None),
             pairing_runtime: Mutex::new(None),
+            read_share: ReadShareController::new(),
         }
     }
 

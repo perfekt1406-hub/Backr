@@ -10,14 +10,16 @@
  *  5. Allocate `Arc<DaemonState>`.
  *  6. Create the IPC broadcast channel (`tokio::sync::broadcast`).
  *  7. Start the scheduler if a config file already exists on disk.
- *  8. Spawn the Linux system tray (U6); no-op on non-Linux platforms.
- *  9. Accept client connections in a loop, spawning one Tokio task per
+ *  8. Start the read-only backup share when enabled in `host_share.toml` (host only).
+ *  9. Spawn the Linux system tray (U6); no-op on non-Linux platforms.
+ * 10. Accept client connections in a loop, spawning one Tokio task per
  *     connection via `ipc::handle_connection` with a fresh channel subscription.
  */
 
 mod daemon_state;
 mod event_sink;
 mod ipc;
+mod read_share;
 mod scheduler;
 mod tray;
 
@@ -30,6 +32,7 @@ use tracing::{error, info};
 
 use crate::daemon_state::DaemonState;
 use crate::ipc::protocol::IpcEvent;
+use crate::read_share::ReadShareContext;
 use crate::scheduler::start_scheduler_if_configured;
 
 /// Returns the Unix socket path, preferring `$XDG_RUNTIME_DIR/backr/backrd.sock`
@@ -84,6 +87,25 @@ async fn prepare_socket_dir(path: &std::path::Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Starts the read share at daemon boot when enabled, never failing the daemon.
+///
+/// # Parameters
+/// - `state` — shared daemon state holding the read-share controller.
+async fn start_read_share_at_boot(state: Arc<DaemonState>) {
+    let outcome = tokio::task::spawn_blocking(move || {
+        // ReadShareContext::production(): default settings path + freshly read host marker.
+        let ctx = ReadShareContext::production()?;
+        state.read_share.start_if_enabled(&ctx);
+        Ok::<(), backr_core::error::BackrError>(())
+    })
+    .await;
+    match outcome {
+        Ok(Ok(())) => {}
+        Ok(Err(e)) => error!("read share not started: {e}"),
+        Err(e) => error!("read share boot task failed: {e}"),
+    }
+}
+
 #[tokio::main]
 async fn main() {
     // Initialise structured logging; RUST_LOG controls verbosity at runtime.
@@ -134,6 +156,11 @@ async fn main() {
     // If no config file exists this is a no-op; the scheduler will be (re)started
     // by the config-save handler in U5.
     start_scheduler_if_configured(Arc::clone(&state), event_tx.clone()).await;
+
+    // Bring the read-only share back up when the host had it enabled. Bind failures are
+    // logged and reported through status; they never abort the daemon. The work is blocking
+    // (bind + file reads), so it runs on the blocking pool.
+    start_read_share_at_boot(Arc::clone(&state)).await;
 
     // Spawn the Linux system tray (U6).
     // On non-Linux platforms this is a no-op stub that compiles to nothing.
