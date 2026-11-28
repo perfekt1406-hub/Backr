@@ -8,6 +8,7 @@
  * `{ kind, message }` error object rather than a bare string.
  */
 
+use backr_core::read_share::{ReadShareStatus, SetReadShareEnabledRequest};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
@@ -188,5 +189,57 @@ pub async fn host_remove_authorized_pubkey(
         BackrCommandError::config(format!(
             "failed to deserialize pubkey remove result: {e}"
         ))
+    })
+}
+
+/// Reads the host read-only share's current state via the daemon.
+///
+/// # Returns
+///
+/// The shared [`ReadShareStatus`] (state, port, addresses, last error, flags).
+#[tauri::command]
+pub async fn get_read_share_status() -> Result<ReadShareStatus, BackrCommandError> {
+    let v = crate::ipc_client::send("get_read_share_status", serde_json::json!({})).await?;
+    parse_read_share_status(v)
+}
+
+/// Switches the host read-only share on or off via the daemon.
+///
+/// # Inputs
+///
+/// * `enabled` — `true` to start serving, `false` to stop.
+///
+/// # Returns
+///
+/// Fresh [`ReadShareStatus`] after the change.
+#[tauri::command]
+pub async fn set_read_share_enabled(enabled: bool) -> Result<ReadShareStatus, BackrCommandError> {
+    // Same request struct the daemon handler deserializes (KTD15), so the contract cannot drift.
+    let params = serde_json::to_value(SetReadShareEnabledRequest { enabled }).map_err(|e| {
+        BackrCommandError::config(format!("failed to serialize read share request: {e}"))
+    })?;
+    let v = crate::ipc_client::send("set_read_share_enabled", params).await?;
+    parse_read_share_status(v)
+}
+
+/// Dismisses the one-time dashboard notice about the read-only share via the daemon.
+///
+/// # Returns
+///
+/// Fresh [`ReadShareStatus`] with `notice_dismissed` set.
+#[tauri::command]
+pub async fn dismiss_read_share_notice() -> Result<ReadShareStatus, BackrCommandError> {
+    let v = crate::ipc_client::send("dismiss_read_share_notice", serde_json::json!({})).await?;
+    parse_read_share_status(v)
+}
+
+/// Deserializes a daemon reply into [`ReadShareStatus`] with a typed config error on mismatch.
+///
+/// # Inputs
+///
+/// * `v` — JSON result returned by one of the read-share IPC methods.
+fn parse_read_share_status(v: serde_json::Value) -> Result<ReadShareStatus, BackrCommandError> {
+    serde_json::from_value(v).map_err(|e| {
+        BackrCommandError::config(format!("failed to deserialize read share status: {e}"))
     })
 }

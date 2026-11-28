@@ -10,6 +10,7 @@ import type {
   HostVolumeSummary,
 } from "../../types/hostDashboard";
 import type { AuthorizedPubkeyEntry, HostRemovePubkeyResult, HostTrustAppendResult, HostTrustStatus } from "../../types/hostTrust";
+import type { ReadShareStatus } from "../../types/readShare";
 import type { Config } from "../../types/config";
 import type { DiscoveredHost, PairDraft, PairingStarted } from "../../types/pairing";
 import type { BackupStatus, ProjectInfo } from "../../types/project";
@@ -484,4 +485,68 @@ export async function mockPairWithHost(address: string, code: string): Promise<P
 export async function mockConfirmPairing(draft: PairDraft): Promise<Config> {
   await delay(200);
   return draft.config;
+}
+
+/* ── Host read-only share mock ─────────────────────────────────────────────── */
+
+/** Mutable mock share status — the share is off and the notice undismissed by default. */
+let mockReadShare: ReadShareStatus = {
+  state: "off",
+  port: 22257,
+  addresses: ["192.168.1.42", "169.254.10.7"],
+  last_error: null,
+  settings_unreadable: false,
+  notice_dismissed: false,
+};
+
+/** Count of enable calls, used to walk the mock through every UI state. */
+let mockReadShareEnableCount = 0;
+
+/**
+ * Mock `get_read_share_status`.
+ *
+ * Returns a copy of the module-level status so callers cannot mutate mock state.
+ */
+export async function mockGetReadShareStatus(): Promise<ReadShareStatus> {
+  await delay(60);
+  return { ...mockReadShare, addresses: [...mockReadShare.addresses] };
+}
+
+/**
+ * Mock `set_read_share_enabled`.
+ *
+ * Disabling always succeeds. Successive enables cycle through every UI state so the whole
+ * state table is reachable in dev: 1st serving, 2nd rejects (enable failed), 3rd failed to
+ * start, 4th storage not available, then the cycle repeats.
+ *
+ * @param enabled Desired switch position.
+ * @returns Fresh status; throws on the simulated enable failure.
+ */
+export async function mockSetReadShareEnabled(enabled: boolean): Promise<ReadShareStatus> {
+  await delay(250);
+  if (!enabled) {
+    mockReadShare = { ...mockReadShare, state: "off", last_error: null };
+    return mockGetReadShareStatus();
+  }
+  mockReadShareEnableCount += 1;
+  const step = mockReadShareEnableCount % 4;
+  if (step === 2) {
+    throw new Error("could not bind 0.0.0.0:22257: address already in use (mock)");
+  }
+  mockReadShare = {
+    ...mockReadShare,
+    notice_dismissed: true,
+    state: step === 1 ? "serving" : step === 3 ? "failed_to_start" : "storage_not_available",
+    last_error: step === 3 ? "could not bind 0.0.0.0:22257: permission denied (mock)" : null,
+  };
+  return mockGetReadShareStatus();
+}
+
+/**
+ * Mock `dismiss_read_share_notice`: sets the dismissed flag and returns fresh status.
+ */
+export async function mockDismissReadShareNotice(): Promise<ReadShareStatus> {
+  await delay(40);
+  mockReadShare = { ...mockReadShare, notice_dismissed: true };
+  return mockGetReadShareStatus();
 }

@@ -7,9 +7,11 @@
   import { onMount } from "svelte";
   import { get } from "svelte/store";
 
-  import { HardDrive } from "lucide-svelte";
+  import { HardDrive, X } from "lucide-svelte";
+  import { link } from "svelte-spa-router";
 
   import * as commands from "../../lib/commands";
+  import type { ReadShareStatus } from "../../types/readShare";
   import type {
     HostDiskInventory,
     HostProjectRow,
@@ -31,6 +33,44 @@
   let lastRefreshedAt = $state<string | null>(null);
   /** True while a refresh (incl. a forced `du` rescan) is in flight — disables the action buttons. */
   let refreshing = $state(false);
+
+  /** Share status used only to decide whether the one-time notice shows; null when unknown. */
+  let shareStatus = $state<ReadShareStatus | null>(null);
+
+  /** Notice shows while the share is off and has not been dismissed (and the setup guide is not up). */
+  const showShareNotice = $derived(
+    shareStatus != null &&
+      shareStatus.state === "off" &&
+      !shareStatus.notice_dismissed &&
+      rows.length > 0,
+  );
+
+  /**
+   * Loads share status for the notice; a failure just hides the notice (the toggle itself reports errors).
+   *
+   * External: `commands.getReadShareStatus` → daemon `get_read_share_status`.
+   */
+  async function refreshShareStatus(): Promise<void> {
+    try {
+      shareStatus = await commands.getReadShareStatus();
+    } catch (e) {
+      shareStatus = null;
+      console.warn("read share status unavailable:", e);
+    }
+  }
+
+  /**
+   * Dismisses the notice permanently.
+   *
+   * External: `commands.dismissReadShareNotice` → daemon `dismiss_read_share_notice`; returns fresh status.
+   */
+  async function dismissShareNotice(): Promise<void> {
+    try {
+      shareStatus = await commands.dismissReadShareNotice();
+    } catch (e) {
+      console.warn("could not dismiss read share notice:", e);
+    }
+  }
 
   /** Sorted copy of [`rows`] according to [`sortMode`] for stable rendering. */
   const sortedRows = $derived.by(() => {
@@ -119,8 +159,14 @@
 
   onMount(() => {
     void refresh();
+    void refreshShareStatus();
+    const onFocus = (): void => void refreshShareStatus();
+    window.addEventListener("focus", onFocus);
     const id = window.setInterval(() => void refresh(), 15000);
-    return () => window.clearInterval(id);
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener("focus", onFocus);
+    };
   });
 
   /** Pretty-print byte totals using SI gigabytes for readability. */
@@ -196,6 +242,27 @@
       {refreshing ? "Refreshing…" : "Refresh"}
     </button>
   </header>
+
+  {#if showShareNotice}
+    <div
+      class="flex items-start justify-between gap-4 rounded-[8px] border border-[var(--border2)] bg-[var(--bg3)] px-4 py-3 text-[12px] text-[var(--muted2)]"
+      role="status"
+    >
+      <p class="max-w-2xl leading-relaxed">
+        New: this host can share its backups read-only on your local network. It is off by default, and while on,
+        anyone on the network can read every backed-up file.
+        <a href="/host/settings" use:link class="text-[var(--accent)] hover:text-[var(--accent-hover)]">Open settings</a>
+      </p>
+      <button
+        type="button"
+        class="shrink-0 text-[var(--muted)] hover:text-[var(--text)]"
+        aria-label="Dismiss notice"
+        onclick={() => void dismissShareNotice()}
+      >
+        <X size={14} aria-hidden="true" />
+      </button>
+    </div>
+  {/if}
 
   {#if rows.length > 0 || volume}
     <section

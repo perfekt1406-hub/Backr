@@ -16,6 +16,7 @@ import type {
 } from "../types/hostDashboard";
 import type { AuthorizedPubkeyEntry, HostRemovePubkeyResult, HostTrustAppendResult, HostTrustStatus } from "../types/hostTrust";
 import type { DiscoveredHost, PairDraft, PairingStarted } from "../types/pairing";
+import type { ReadShareStatus } from "../types/readShare";
 import type { ShellBootstrap } from "../types/shellBootstrap";
 import type { SystemInfo } from "../types/systemInfo";
 import type { UpdateStatus } from "../types/update";
@@ -476,4 +477,41 @@ export async function confirmPairing(draft: PairDraft): Promise<Config> {
     return devMockBackend.mockConfirmPairing(draft);
   }
   return invoke<Config>("confirm_pairing", { draft });
+}
+
+/**
+ * Reads the host read-only share state (switch position, addresses, errors).
+ *
+ * External: `invoke` → `get_read_share_status`; returns a `ReadShareStatus`.
+ */
+export async function getReadShareStatus(): Promise<ReadShareStatus> {
+  if (useDevMock()) {
+    return devMockBackend.mockGetReadShareStatus();
+  }
+  return invoke<ReadShareStatus>("get_read_share_status");
+}
+
+/**
+ * Switches the host read-only share on or off.
+ *
+ * @param enabled `true` to start serving, `false` to stop.
+ * External: `invoke` → `set_read_share_enabled`; returns fresh `ReadShareStatus`, rejects on bind/settings failure.
+ */
+export async function setReadShareEnabled(enabled: boolean): Promise<ReadShareStatus> {
+  if (useDevMock()) {
+    return devMockBackend.mockSetReadShareEnabled(enabled);
+  }
+  return invoke<ReadShareStatus>("set_read_share_enabled", { enabled });
+}
+
+/**
+ * Dismisses the one-time host dashboard notice about the read-only share.
+ *
+ * External: `invoke` → `dismiss_read_share_notice`; returns fresh `ReadShareStatus`.
+ */
+export async function dismissReadShareNotice(): Promise<ReadShareStatus> {
+  if (useDevMock()) {
+    return devMockBackend.mockDismissReadShareNotice();
+  }
+  return invoke<ReadShareStatus>("dismiss_read_share_notice");
 }

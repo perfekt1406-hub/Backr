@@ -1,6 +1,6 @@
 <!--
   Purpose: Day-2 management screen for the backup host — trusted key revocation and host info.
-  Role: Lists every pubkey in authorized_keys with per-key Remove buttons, inline paste-to-add form,
+  Role: Hosts the read-only share toggle, lists every pubkey in authorized_keys with per-key Remove buttons, inline paste-to-add form,
         and the PairingPanel for one-tap pairing. Read-only host info section at the top.
 -->
 <script lang="ts">
@@ -13,6 +13,7 @@
   import type { HostTrustAppendResult } from "../../types/hostTrust";
   import { hostDashboardRoot, hostSshUser } from "../../stores/shell";
   import PairingPanel from "./PairingPanel.svelte";
+  import ReadShareToggle from "./ReadShareToggle.svelte";
 
   /* ── State ───────────────────────────────────────────────────────────────── */
 
@@ -119,6 +120,24 @@
           <dd class="font-mono text-[12px] text-[var(--text)] break-all">{authKeysPath}</dd>
         </div>
       </dl>
+    </div>
+  </section>
+
+  <!-- ── Read-only share (anchor target of the dashboard notice) ── -->
+  <section
+    id="read-share"
+    class="overflow-hidden rounded-[10px] border border-[var(--border)] bg-[var(--bg2)] panel-plate"
+  >
+    <div class="px-8 pt-7 pb-5">
+      <p class="label-caps mb-1 text-[var(--accent)]">Read-only share</p>
+      <h2 class="text-base font-semibold text-[var(--text)]">Browse backups over HTTP</h2>
+      <p class="mt-1 text-[12px] text-[var(--muted2)]">
+        Lets devices on your network list and download backed-up files without SSH keys.
+      </p>
+    </div>
+    <div class="mx-8 border-t border-[var(--border)]"></div>
+    <div class="px-8 py-6 bg-[var(--bg3)]">
+      <ReadShareToggle />
     </div>
   </section>
 

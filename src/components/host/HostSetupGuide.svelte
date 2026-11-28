@@ -1,7 +1,7 @@
 <!--
   Purpose: First-run onboarding shown in the host dashboard before any backups exist.
-  Role: A four-step status checklist (steps 1-2 auto-complete, step 3 has the inline
-        pairing panel + manual key-paste toggle, step 4 is post-pairing).
+  Role: A five-step status checklist (steps 1-2 auto-complete, step 3 has the inline
+        pairing panel + manual key-paste toggle, step 4 is the optional read-only share, step 5 is post-pairing).
         Replaces the empty state in HostDashboardView until the first snapshot arrives.
 -->
 <script lang="ts">
@@ -11,6 +11,7 @@
   import * as commands from "../../lib/commands";
   import type { HostTrustAppendResult, HostTrustStatus } from "../../types/hostTrust";
   import PairingPanel from "./PairingPanel.svelte";
+  import ReadShareToggle from "./ReadShareToggle.svelte";
 
   /** Number of snapshot projects already on disk — passed from HostDashboardView. */
   let { projectCount = 0 }: { projectCount: number } = $props();
@@ -190,7 +191,22 @@
       </div>
     </div>
 
-    <!-- Step 4: First backup -->
+    <!-- Step 4 (optional): read-only share; starts off and never blocks the next step -->
+    <div class="flex gap-4">
+      <Circle size={20} class="mt-0.5 shrink-0 text-[var(--muted)]" aria-hidden="true" />
+      <div class="min-w-0 flex-1">
+        <p class="font-medium text-[var(--text)]">
+          4 · Share backups on your network
+          <span class="label-caps ml-2 text-[var(--muted)]">Optional</span>
+        </p>
+        <p class="mt-0.5 mb-3 max-w-xl text-[12px] leading-relaxed text-[var(--muted2)]">
+          Lets other devices browse and download backed-up files over HTTP. You can skip this and change it later in Settings.
+        </p>
+        <ReadShareToggle />
+      </div>
+    </div>
+
+    <!-- Step 5: First backup -->
     <div class="flex gap-4">
       {#if projectCount > 0}
         <CheckCircle2 size={20} class="mt-0.5 shrink-0 text-[var(--accent)]" aria-hidden="true" />
@@ -198,7 +214,7 @@
         <Circle size={20} class="mt-0.5 shrink-0 text-[var(--muted)]" aria-hidden="true" />
       {/if}
       <div>
-        <p class="font-medium text-[var(--text)]">4 · Run the first backup from the laptop</p>
+        <p class="font-medium text-[var(--text)]">5 · Run the first backup from the laptop</p>
         <p class="mt-0.5 max-w-xl text-[12px] leading-relaxed text-[var(--muted2)]">
           After pairing, the laptop's setup is prefilled — click
           <strong class="font-medium text-[var(--text)]">Back Up Now</strong> there. Folders show up here after the first snapshot.
